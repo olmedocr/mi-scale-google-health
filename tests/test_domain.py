@@ -1,5 +1,5 @@
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from custom_components.mi_scale_google_health.core.domain import (
@@ -35,6 +35,32 @@ class DomainTests(unittest.TestCase):
         second = measurement(observation_id="c" * 32, measured_at=MEASURED_AT.replace(second=20))
         self.assertEqual(first.fingerprint, second.fingerprint)
         self.assertNotEqual(first.observation_id, second.observation_id)
+
+    def test_window_starts_with_the_capture_second(self) -> None:
+        item = measurement()
+        window = item.window_fingerprints
+        self.assertEqual(len(window), 179)
+        self.assertNotIn("window_fingerprints", repr(item))
+        self.assertNotIn(window[0], repr(item))
+
+        # Only the capture second belongs to both extreme neighbours' windows.
+        for offset in (-89, 89):
+            neighbour = measurement(measured_at=MEASURED_AT + timedelta(seconds=offset))
+            self.assertIn(window[0], neighbour.window_fingerprints)
+
+    def test_window_includes_normalised_body_fat(self) -> None:
+        item = measurement()
+        changed = create_measurement(
+            source_id=item.source_id,
+            weight=item.weight_kg,
+            weight_unit="kg",
+            body_fat_pct=item.body_fat_pct + Decimal("0.01"),
+            measured_at=item.measured_at,
+            received_at=item.received_at,
+            fingerprint_key=KEY,
+        )
+        self.assertEqual(item.fingerprint, changed.fingerprint)
+        self.assertTrue(set(item.window_fingerprints).isdisjoint(changed.window_fingerprints))
 
     def test_rejects_unzoned_time_and_unrealistic_values(self) -> None:
         with self.assertRaises(MeasurementValidationError):

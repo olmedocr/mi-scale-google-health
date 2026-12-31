@@ -23,7 +23,9 @@ Scale BLE broadcast
 - Weight and body-fat points retain the original measurement instant and UTC
   offset, including daylight-saving transitions.
 - A complete measurement is deduplicated for 90 seconds using a local HMAC
-  fingerprint. Two complete measurements outside that window are independent.
+  fingerprint. The window compares UTC capture times at whole-second precision
+  for the same source, normalized weight and body-fat percentage. Captures
+  90 seconds apart or more are independent.
 - Values remain only while cloud delivery is pending. Once both points are
   confirmed, values are purged and only the short-lived fingerprint remains.
 - Google OAuth uses health-metrics read and write scopes so the integration can

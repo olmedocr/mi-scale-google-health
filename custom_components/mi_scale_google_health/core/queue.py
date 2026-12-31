@@ -8,15 +8,14 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from .domain import CanonicalMeasurement, DeliveryPoint
+from .domain import DEDUPLICATION_RETENTION, CanonicalMeasurement, DeliveryPoint
 
 _LOGGER = logging.getLogger(__name__)
 
-DEDUPLICATION_RETENTION = timedelta(seconds=90)
 _DUE_STATES = ("pending", "retry_wait", "verification_pending")
 _POINT_STATES = (
     "pending",
@@ -54,8 +53,13 @@ class PersistentQueue:
         _LOGGER.debug("Queue enqueue started: points=%d", len(points))
         with self._connection() as connection:
             self._purge_expired(connection, now)
+            candidates = (*measurement.window_fingerprints, measurement.fingerprint)
+            placeholders = ",".join("?" for _ in candidates)
             if connection.execute(
-                "SELECT 1 FROM dedup_fingerprints WHERE fingerprint = ?", (measurement.fingerprint,)
+                f"SELECT 1 FROM observations WHERE fingerprint IN ({placeholders}) "
+                f"UNION ALL SELECT 1 FROM dedup_fingerprints WHERE fingerprint IN ({placeholders}) "
+                "LIMIT 1",
+                candidates + candidates,
             ).fetchone():
                 _LOGGER.debug("Queue enqueue skipped: reason=deduplicated")
                 return False
@@ -70,7 +74,7 @@ class PersistentQueue:
                     (
                         measurement.observation_id,
                         measurement.source_id,
-                        measurement.fingerprint,
+                        candidates[0],
                         _encode_time(measurement.measured_at),
                         _encode_time(measurement.received_at),
                         measurement.utc_offset_seconds,

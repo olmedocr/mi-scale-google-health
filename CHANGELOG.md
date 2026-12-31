@@ -2,6 +2,11 @@
 
 All notable changes are documented here.
 
+## Unreleased
+
+- Suppress equivalent retransmissions across 30-second boundaries, including
+  after a restart. Distinct sources or normalized readings remain independent.
+
 ## 0.3.1 - 2026-12-28
 
 - Suppress post-step-off (`mass_removed=True`) echo packets whose RTC timestamp

@@ -5,12 +5,71 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from custom_components.mi_scale_google_health.core.domain import create_measurement
 from custom_components.mi_scale_google_health.core.queue import PersistentQueue
 
-from .helpers import MEASURED_AT, measurement
+from .helpers import KEY, MEASURED_AT, measurement
 
 
 class QueueTests(unittest.TestCase):
+    def test_retransmission_crossing_a_bucket_survives_restart_and_delivery(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "queue.sqlite3"
+            start = MEASURED_AT.replace(second=29)
+            first = measurement(measured_at=start)
+            echo = measurement(observation_id="b" * 32, measured_at=start + timedelta(seconds=2))
+            queue = PersistentQueue(path)
+            self.assertTrue(queue.enqueue(first))
+            self.assertFalse(PersistentQueue(path).enqueue(echo))
+            now = datetime.now(UTC)
+            for point in first.points():
+                queue.mark_sent(point.point_id, now)
+            self.assertFalse(PersistentQueue(path).enqueue(echo))
+            self.assertEqual(queue.due(now), [])
+
+    def test_window_is_symmetric_and_rejections_do_not_extend_it(self) -> None:
+        for sent in (False, True):
+            with self.subTest(sent=sent), tempfile.TemporaryDirectory() as temp_dir:
+                path = Path(temp_dir) / "queue.sqlite3"
+                first = measurement()
+                queue = PersistentQueue(path)
+                self.assertTrue(queue.enqueue(first))
+                if sent:
+                    now = datetime.now(UTC)
+                    for point in first.points():
+                        queue.mark_sent(point.point_id, now)
+                    queue = PersistentQueue(path)
+                    self.assertEqual(queue.due(now), [])
+
+                for seconds, accepted in [(-89, False), (89, False), (-90, True), (90, True)]:
+                    with self.subTest(seconds=seconds):
+                        item = measurement(
+                            observation_id=str(seconds),
+                            measured_at=MEASURED_AT + timedelta(seconds=seconds),
+                        )
+                        self.assertEqual(queue.enqueue(item), accepted)
+
+    def test_same_time_with_different_source_or_values_is_independent(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            queue = PersistentQueue(Path(temp_dir) / "queue.sqlite3")
+            self.assertTrue(queue.enqueue(measurement()))
+            for source, weight, fat in [
+                ("other", "76.4", "18.2"),
+                ("scale-opaque-id", "76.5", "18.2"),
+                ("scale-opaque-id", "76.4", "18.3"),
+            ]:
+                item = create_measurement(
+                    source_id=source,
+                    weight=weight,
+                    weight_unit="kg",
+                    body_fat_pct=fat,
+                    measured_at=MEASURED_AT,
+                    received_at=MEASURED_AT,
+                    fingerprint_key=KEY,
+                )
+                self.assertTrue(queue.enqueue(item))
+            self.assertEqual(len(queue.due(MEASURED_AT)), 8)
+
     def test_debug_logs_are_redacted(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             queue = PersistentQueue(Path(temp_dir) / "queue.sqlite3")

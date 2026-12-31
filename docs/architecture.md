@@ -59,8 +59,18 @@ the configured Mi Body Composition Scale 2 MAC address (`0x181B` service data):
 
 The SQLite queue stores weight and body-fat values only while one or both cloud
 points remain unverified. When both are verified, it deletes those values and
-stores only an HMAC fingerprint for 90 seconds. The fingerprint is based on the
-configured source, 30-second capture bucket, and normalized weight.
+stores only an HMAC fingerprint for 90 seconds. For new entries the fingerprint covers the
+source, normalized weight, body-fat percentage and UTC capture second.
+The queue checks the capture second and the previous and next 89 seconds
+against pending and recently verified entries. This also handles out-of-order
+arrival. Only the accepted second's fingerprint is stored; a rejected echo
+does not extend the window. No capture time or values are added to the
+completed fingerprint table.
+
+The database schema is unchanged. Old entries still match by their original
+30-second bucket until they are delivered or expire. Rolling back does not
+affect delivery IDs or pending values, but the old version cannot recognize
+the new fingerprints when checking for retransmissions.
 
 Terminal non-OAuth failures retain their pending values rather than deleting a
 measurement silently. Removing integration storage intentionally discards such

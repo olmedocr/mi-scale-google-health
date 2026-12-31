@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import hmac
 import uuid
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+DEDUPLICATION_RETENTION = timedelta(seconds=90)
 
 
 class MeasurementValidationError(ValueError):
@@ -25,7 +27,10 @@ class CanonicalMeasurement:
     utc_offset_seconds: int
     weight_kg: Decimal
     body_fat_pct: Decimal
-    fingerprint: str
+    fingerprint: str  # Legacy 30-second bucket, for existing queue entries.
+    # When present, index 0 is the capture second persisted by the queue.
+    # All remaining entries are lookup-only; they must never extend the window.
+    window_fingerprints: tuple[str, ...] = field(default=(), repr=False)
 
     def points(self) -> tuple[DeliveryPoint, DeliveryPoint]:
         """Return stable point identifiers so retries remain idempotent."""
@@ -103,6 +108,17 @@ def create_measurement(
     )
     fingerprint = hmac.new(fingerprint_key, canonical.encode(), hashlib.sha256).hexdigest()
 
+    # Only the current second's fingerprint is stored. Matching nearby seconds
+    # in memory keeps completed rows free of capture times and measurement values.
+    second = int(measured_at.timestamp())
+    window = int(DEDUPLICATION_RETENTION.total_seconds())
+    prefix = f"v2|{source_id.strip()}|{weight_kg:f}|{fat:f}|".encode()
+    offsets = (0, *range(1, window), *range(1 - window, 0))
+    window_fingerprints = tuple(
+        hmac.digest(fingerprint_key, prefix + str(second + offset).encode(), "sha256").hex()
+        for offset in offsets
+    )
+
     return CanonicalMeasurement(
         observation_id=observation_id or uuid.uuid4().hex,
         source_id=source_id.strip(),
@@ -112,6 +128,7 @@ def create_measurement(
         weight_kg=weight_kg,
         body_fat_pct=fat,
         fingerprint=fingerprint,
+        window_fingerprints=window_fingerprints,
     )
 
 
