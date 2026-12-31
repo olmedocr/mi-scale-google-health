@@ -1,6 +1,6 @@
 [project]
 name = "mi-scale-google-health"
-version = "0.3.1"
+version = "0.3.2"
 description = "Phone-free Home Assistant integration for Mi Scale to Google Health delivery"
 requires-python = ">=3.14.2"
 dependencies = []

@@ -2,10 +2,12 @@
 
 All notable changes are documented here.
 
-## Unreleased
+## 0.3.2 - 2026-12-31
 
 - Suppress equivalent retransmissions across 30-second boundaries, including
-  after a restart. Distinct sources or normalized readings remain independent.
+  after a restart, using a symmetric 90-second whole-second HMAC window that
+  also includes normalized body-fat percentage so distinct sources or readings
+  remain independent. (#8)
 
 ## 0.3.1 - 2026-12-28
 
